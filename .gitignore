@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.local/
+.docs/
+.scratch/
+AGENTS.md
+docs/agents/

@@ -1,0 +1,2 @@
+Model: onnxmodelzoo/mnist-8, downloaded from Hugging Face.
+The exact downloaded content is pinned by model.sha256 and checked during image build.

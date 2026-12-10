@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+kind_bin="$root/.local/bin/kind"
+cluster=mlops
+context="kind-$cluster"
+action="${1:-up}"
+
+if [[ ! -x "$kind_bin" ]]; then
+  mkdir -p "$(dirname "$kind_bin")"
+  curl -fL --retry 2 -o "$kind_bin" https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+  chmod +x "$kind_bin"
+fi
+
+case "$action" in
+  down)
+    "$kind_bin" delete cluster --name "$cluster"
+    exit
+    ;;
+  status)
+    kubectl --context "$context" get pods,services,hpa,pvc,jobs,pv
+    exit
+    ;;
+  up) ;;
+  *)
+    echo "usage: $0 [up|status|down]" >&2
+    exit 2
+    ;;
+esac
+
+if ! "$kind_bin" get clusters | grep -qx "$cluster"; then
+  nice -n 15 "$kind_bin" create cluster --name "$cluster" --config "$root/k8s/local/kind.yaml"
+fi
+
+docker update --cpus=2 --memory=4g --memory-swap=4g "$cluster-control-plane" >/dev/null
+nice -n 15 docker buildx build \
+  --resource cpu-quota=50000 --resource memory=2g --sbom=true --load \
+  --build-arg APP_VERSION=local --tag inference:local "$root"
+"$kind_bin" load docker-image inference:local --name "$cluster"
+kubectl --context "$context" delete job model-download --ignore-not-found
+kubectl --context "$context" apply -k "$root/k8s/local"
+kubectl --context "$context" -n kube-system rollout status deployment/metrics-server --timeout=180s
+kubectl --context "$context" rollout status deployment/inference-db --timeout=180s
+kubectl --context "$context" wait --for=condition=complete job/model-download --timeout=180s
+kubectl --context "$context" rollout status deployment/inference --timeout=180s

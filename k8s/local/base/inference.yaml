@@ -1,0 +1,154 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inference-config
+data:
+  MODEL_NAME: mnist-8
+  MODEL_PATH: /models/model.onnx
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: inference-db
+type: Opaque
+stringData:
+  POSTGRES_USER: inference
+  POSTGRES_PASSWORD: demo-password
+  POSTGRES_DB: inference
+  DATABASE_URL: postgresql://inference:demo-password@inference-db:5432/inference
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference-db
+spec:
+  selector: {app: inference-db}
+  ports:
+    - {port: 5432, targetPort: 5432}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference-db
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: inference-db}
+  template:
+    metadata:
+      labels: {app: inference-db}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          envFrom:
+            - secretRef: {name: inference-db}
+          ports:
+            - {containerPort: 5432}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: inference-data
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: model-download
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: copy-model
+          image: ghcr.io/garrynekasparov/hse_mlops_hw:v1
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+          command: ["sh", "-c", "cp /app/model.onnx /models/model.onnx"]
+          volumeMounts:
+            - name: model
+              mountPath: /models
+      volumes:
+        - name: model
+          persistentVolumeClaim:
+            claimName: inference-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: inference}
+  template:
+    metadata:
+      labels: {app: inference}
+    spec:
+      initContainers:
+        - name: wait-for-model
+          image: busybox:1.36
+          command: ["sh", "-c", "until test -s /models/model.onnx; do sleep 2; done"]
+          volumeMounts:
+            - {name: model, mountPath: /models, readOnly: true}
+      containers:
+        - name: inference
+          image: ghcr.io/garrynekasparov/hse_mlops_hw:v1
+          ports:
+            - {name: http, containerPort: 8000}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: inference-db, key: DATABASE_URL}
+          envFrom:
+            - configMapRef: {name: inference-config}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 2Gi}
+          readinessProbe:
+            httpGet: {path: /v2/health/ready, port: http}
+          startupProbe:
+            httpGet: {path: /v2/health/live, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /v2/health/live, port: http}
+          volumeMounts:
+            - {name: model, mountPath: /models, readOnly: true}
+      volumes:
+        - name: model
+          persistentVolumeClaim:
+            claimName: inference-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference
+spec:
+  type: ClusterIP
+  selector: {app: inference}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: inference
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: inference}
+  minReplicas: 2
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}

@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - base/inference.yaml
+  - inference-data-pv.yaml
+  - metrics-server.yaml
+images:
+  - name: ghcr.io/garrynekasparov/hse_mlops_hw
+    newName: inference
+    newTag: local
+patches:
+  - target:
+      version: v1
+      kind: PersistentVolumeClaim
+      name: inference-data
+    patch: |-
+      - op: add
+        path: /spec/storageClassName
+        value: ""
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: metrics-server
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --kubelet-insecure-tls
