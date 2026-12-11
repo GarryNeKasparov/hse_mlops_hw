@@ -27,7 +27,7 @@ docker build --build-arg APP_VERSION=v1 -t inference:v1 .
 docker run --rm -p 8000:8000 inference:v1
 ```
 
-Модель включена в самостоятельный образ; её SHA256 проверяется при сборке. Workflow `.github/workflows/publish.yml` публикует образы в GHCR при push в `main`, теге `v*` или ручном запуске. Для Kubernetes используется фиксированный образ `ghcr.io/garrynekasparov/hse_mlops_hw:v1`.
+Модель включена в самостоятельный образ; её SHA256 проверяется при сборке. Workflow `.github/workflows/publish.yml` публикует образы в GHCR при push в `main`, теге `v*` или ручном запуске. Для Kubernetes используется фиксированный образ `ghcr.io/garrynekasparov/hse_mlops_hw:v2`.
 
 ## Kubernetes
 
@@ -36,20 +36,30 @@ kubectl apply -k k8s/
 kubectl -n <namespace> port-forward service/inference 8000:8000
 ```
 
-Манифесты создают PostgreSQL для настройки преобразования входных изображений, PVC, Job, Deployment из двух реплик, ClusterIP Service и HPA от 2 до 3 реплик. Кластер должен поддерживать PVC `ReadWriteMany` и иметь metrics-server для HPA. `inference-db` использует пример credentials из Secret; замените их для собственного окружения.
+Манифесты создают PostgreSQL для настройки преобразования входных изображений, отдельные PVC для базы и модели, Job, Deployment из двух реплик, ClusterIP Service и HPA от 2 до 3 реплик. До применения production-манифестов создайте в целевом namespace Secret `inference-db` с ключами `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` и `DATABASE_URL`. Используйте значения из внешнего менеджера секретов; не храните Secret или файл с credentials в Git. Например, его можно создать из защищённого env-файла с этими четырьмя ключами:
 
-Job копирует проверенную модель из образа на PVC, а контейнеры сервиса монтируют PVC только для чтения. При повторном применении после смены тега завершённую Job нужно удалить, чтобы Kubernetes создал её заново:
+```sh
+kubectl -n <namespace> create secret generic inference-db --from-env-file=/secure/path/inference-db.env
+kubectl apply -k k8s/ -n <namespace>
+```
+
+PostgreSQL сохраняет данные в отдельном `ReadWriteOnce` PVC. Модель использует `ReadWriteMany`, поэтому production-кластер должен поддерживать этот режим и иметь metrics-server для HPA.
+
+Job копирует проверенную модель во временный файл на PVC и атомарно переименовывает его после успешного копирования; контейнеры сервиса монтируют PVC только для чтения. При обновлении модели пересоздайте Job, дождитесь её завершения и перезапустите Deployment, чтобы процессы перечитали файл:
 
 ```sh
 kubectl delete job model-download
 kubectl apply -k k8s/
+kubectl wait --for=condition=complete job/model-download
+kubectl rollout restart deployment/inference
+kubectl rollout status deployment/inference
 ```
 
 Пример запроса находится в `request.json`. Измерения нагрузки и пример изменения входных признаков описаны в `reports/load-test.md` и `examples/feature-database.md`.
 
 ## Локальный Kubernetes
 
-Для локального прогона используется одноузловый kind-кластер. Скрипт собирает образ с лимитом BuildKit 0.5 CPU / 2 ГБ, ограничивает node-контейнер 2 CPU / 4 ГБ, загружает образ и применяет локальный overlay с hostPath PV и metrics-server:
+Для локального прогона используется одноузловый kind-кластер. Скрипт собирает образ с лимитом BuildKit 0.5 CPU / 2 ГБ, ограничивает node-контейнер 2 CPU / 4 ГБ, загружает образ, один раз генерирует случайный пароль для локальной БД (повторные запуски сохраняют Secret) и применяет локальный overlay с отдельными статическими hostPath PV для модели и БД. PVC явно привязаны к этим PV:
 
 ```sh
 scripts/local-k8s.sh up

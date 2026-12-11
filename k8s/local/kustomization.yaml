@@ -17,6 +17,20 @@ patches:
       - op: add
         path: /spec/storageClassName
         value: ""
+      - op: add
+        path: /spec/volumeName
+        value: inference-data-local
+  - target:
+      version: v1
+      kind: PersistentVolumeClaim
+      name: inference-db-data
+    patch: |-
+      - op: add
+        path: /spec/storageClassName
+        value: ""
+      - op: add
+        path: /spec/volumeName
+        value: inference-db-data-local
   - target:
       group: apps
       version: v1

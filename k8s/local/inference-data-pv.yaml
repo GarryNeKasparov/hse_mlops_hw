@@ -8,6 +8,26 @@ spec:
   accessModes: [ReadWriteMany]
   persistentVolumeReclaimPolicy: Retain
   storageClassName: ""
+  claimRef:
+    namespace: default
+    name: inference-data
   hostPath:
     path: /var/local-path/inference-data
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: inference-db-data-local
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: default
+    name: inference-db-data
+  hostPath:
+    path: /var/local-path/inference-db-data
     type: DirectoryOrCreate

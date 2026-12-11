@@ -11,7 +11,7 @@ class InferenceContractTest(unittest.TestCase):
         async def run():
             async with lifespan(app):
                 self.assertEqual(metadata("mnist-8")["inputs"][0]["shape"], [1, 1, 28, 28])
-                self.assertTrue(model_ready("mnist-8")["ready"])
+                self.assertTrue((await model_ready("mnist-8"))["ready"])
                 result = await infer("mnist-8", {"inputs": [{
                     "name": "Input3", "datatype": "FP32", "shape": [1, 1, 28, 28], "data": [0.0] * 784,
                 }]})

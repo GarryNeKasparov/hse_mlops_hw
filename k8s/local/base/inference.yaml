@@ -7,17 +7,6 @@ data:
   MODEL_PATH: /models/model.onnx
 ---
 apiVersion: v1
-kind: Secret
-metadata:
-  name: inference-db
-type: Opaque
-stringData:
-  POSTGRES_USER: inference
-  POSTGRES_PASSWORD: demo-password
-  POSTGRES_DB: inference
-  DATABASE_URL: postgresql://inference:demo-password@inference-db:5432/inference
----
-apiVersion: v1
 kind: Service
 metadata:
   name: inference-db
@@ -32,6 +21,8 @@ metadata:
   name: inference-db
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels: {app: inference-db}
   template:
@@ -43,11 +34,36 @@ spec:
           image: postgres:16-alpine
           envFrom:
             - secretRef: {name: inference-db}
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
           ports:
             - {containerPort: 5432}
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 6
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: inference-db-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: inference-db-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -69,11 +85,11 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: copy-model
-          image: ghcr.io/garrynekasparov/hse_mlops_hw:v1
+          image: ghcr.io/garrynekasparov/hse_mlops_hw:v2
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
-          command: ["sh", "-c", "cp /app/model.onnx /models/model.onnx"]
+          command: ["sh", "-c", "cp /app/model.onnx /models/.model.onnx.tmp && test -s /models/.model.onnx.tmp && mv -f /models/.model.onnx.tmp /models/model.onnx"]
           volumeMounts:
             - name: model
               mountPath: /models
@@ -102,7 +118,7 @@ spec:
             - {name: model, mountPath: /models, readOnly: true}
       containers:
         - name: inference
-          image: ghcr.io/garrynekasparov/hse_mlops_hw:v1
+          image: ghcr.io/garrynekasparov/hse_mlops_hw:v2
           ports:
             - {name: http, containerPort: 8000}
           env:

@@ -1,15 +1,20 @@
+import asyncio
 import os
+from math import prod
 from contextlib import asynccontextmanager
 
 import numpy as np
 import onnx
 from fastapi import FastAPI, HTTPException
 from onnx.reference import ReferenceEvaluator
+from starlette.responses import JSONResponse
 
 MODEL_NAME = os.getenv("MODEL_NAME", "mnist-8")
 MODEL_PATH = os.getenv("MODEL_PATH", "model.onnx")
 MODEL_VERSION = os.getenv("MODEL_VERSION", "1")
 DATABASE_URL = os.getenv("DATABASE_URL")
+DB_TIMEOUT = 5
+DB_QUEUE_TIMEOUT = 1
 
 
 @asynccontextmanager
@@ -24,12 +29,13 @@ async def lifespan(app: FastAPI):
     app.state.outputs = model.graph.output
     app.state.model.run(None, {"Input3": np.zeros((1, 1, 28, 28), dtype=np.float32)})
     app.state.db = None
+    app.state.db_lock = asyncio.Lock()
+    app.state.model_lock = asyncio.Semaphore(1)
     if DATABASE_URL:
-        import psycopg
-
-        app.state.db = await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True)
-        await app.state.db.execute("CREATE TABLE IF NOT EXISTS image_features (name TEXT PRIMARY KEY, value REAL NOT NULL)")
-        await app.state.db.execute("INSERT INTO image_features VALUES ('brightness', 1) ON CONFLICT DO NOTHING")
+        try:
+            await connect_database()
+        except Exception:
+            pass
     yield
     if app.state.db:
         await app.state.db.close()
@@ -38,11 +44,124 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 
+class LimitRequestBody:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+
+        limit = 64 * 1024
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > limit:
+            await JSONResponse({"detail": "request body too large"}, status_code=413)(scope, receive, send)
+            return
+
+        size = 0
+
+        async def receive_limited():
+            nonlocal size
+            message = await receive()
+            size += len(message.get("body", b""))
+            if size > limit:
+                raise HTTPException(413, "request body too large")
+            return message
+
+        await self.app(scope, receive_limited, send)
+
+
+app.add_middleware(LimitRequestBody)
+
+
+async def connect_database():
+    import psycopg
+
+    connection = await asyncio.wait_for(psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True), timeout=DB_TIMEOUT)
+    try:
+        await asyncio.wait_for(connection.execute("CREATE TABLE IF NOT EXISTS image_features (name TEXT PRIMARY KEY, value REAL NOT NULL)"), timeout=DB_TIMEOUT)
+        await asyncio.wait_for(connection.execute("INSERT INTO image_features VALUES ('brightness', 1) ON CONFLICT DO NOTHING"), timeout=DB_TIMEOUT)
+    except BaseException:
+        try:
+            await connection.close()
+        except Exception:
+            pass
+        raise
+    app.state.db = connection
+
+
+async def database_query(statement):
+    try:
+        async with asyncio.timeout(DB_TIMEOUT):
+            try:
+                await asyncio.wait_for(app.state.db_lock.acquire(), timeout=DB_QUEUE_TIMEOUT)
+            except asyncio.TimeoutError as exc:
+                raise HTTPException(503, "database is busy") from exc
+            try:
+                if app.state.db is None:
+                    try:
+                        await connect_database()
+                    except Exception as exc:
+                        raise HTTPException(503, "database is unavailable") from exc
+                try:
+                    return await _database_query(statement)
+                except Exception as first_error:
+                    if not DATABASE_URL:
+                        raise HTTPException(503, "database is unavailable") from first_error
+                    previous = app.state.db
+                    app.state.db = None
+                    try:
+                        if previous:
+                            await previous.close()
+                    except Exception:
+                        pass
+                    try:
+                        await connect_database()
+                        return await _database_query(statement)
+                    except Exception as exc:
+                        failed = app.state.db
+                        app.state.db = None
+                        try:
+                            if failed:
+                                await failed.close()
+                        except Exception:
+                            pass
+                        raise HTTPException(503, "database is unavailable") from exc
+            finally:
+                if app.state.db_lock.locked():
+                    app.state.db_lock.release()
+    except TimeoutError as exc:
+        raise HTTPException(503, "database is unavailable") from exc
+
+
+async def _database_query(statement):
+    async def query():
+        async with app.state.db.cursor() as cursor:
+            await cursor.execute(statement)
+            return await cursor.fetchone()
+
+    return await asyncio.wait_for(query(), timeout=DB_TIMEOUT)
+
+
 @app.get("/v2/health/ready")
-def ready():
+async def ready():
     if not hasattr(app.state, "model"):
         raise HTTPException(503, "model is loading")
+    await check_database_ready()
     return {"ready": True}
+
+
+async def check_database_ready():
+    if DATABASE_URL or app.state.db:
+        await brightness()
+
+
+async def brightness():
+    row = await database_query("SELECT value FROM image_features WHERE name = 'brightness'")
+    if row is None or not np.isfinite(row[0]):
+        raise HTTPException(503, "brightness feature is unavailable")
+    return row[0]
 
 
 @app.get("/v2/health/live")
@@ -52,9 +171,11 @@ def live():
 
 @app.get("/v2/models/{model_name}/ready")
 @app.get("/v2/models/{model_name}/versions/{model_version}/ready")
-def model_ready(model_name: str, model_version: str = MODEL_VERSION):
+async def model_ready(model_name: str, model_version: str = MODEL_VERSION):
     if model_name != MODEL_NAME or model_version != MODEL_VERSION:
         raise HTTPException(404, "model version not found")
+    if hasattr(app.state, "model"):
+        await check_database_ready()
     return {"ready": hasattr(app.state, "model")}
 
 
@@ -104,26 +225,30 @@ async def infer(model_name: str, request: dict, model_version: str = MODEL_VERSI
             dims = expected[name].type.tensor_type.shape.dim
             if len(shape) != len(dims) or any(dim.dim_value and dim.dim_value != actual for dim, actual in zip(dims, shape)):
                 raise ValueError("input shape does not match model metadata")
-            if int(np.prod(shape)) > 784:
+            size = prod(shape)
+            if size > 784:
                 raise ValueError("input exceeds model input size")
             data = item["data"]
-            if not isinstance(data, list) or any(type(value) not in (int, float) for value in data):
+            if not isinstance(data, list) or len(data) != size:
+                raise ValueError("input data size is invalid")
+            if any(type(value) not in (int, float) for value in data):
                 raise ValueError("input data must be a flat list of numbers")
             value = np.asarray(data, dtype=np.float32)
-            if value.size != int(np.prod(shape)) or not np.isfinite(value).all():
+            if not np.isfinite(value).all():
                 raise ValueError("input data size or values are invalid")
             value = value.reshape(shape)
-            if app.state.db:
-                async with app.state.db.cursor() as cursor:
-                    await cursor.execute("SELECT value FROM image_features WHERE name = 'brightness'")
-                    row = await cursor.fetchone()
-                if row is None:
-                    raise ValueError("brightness feature is missing")
-                value *= row[0]
+            if app.state.db or DATABASE_URL:
+                with np.errstate(over="ignore", invalid="ignore"):
+                    value *= await brightness()
+                if not np.isfinite(value).all():
+                    raise ValueError("brightness feature produced non-finite input")
             feeds[name] = value
         if set(feeds) != set(expected):
             raise ValueError("all model inputs are required")
-        values = app.state.model.run(None, feeds)
+        async with app.state.model_lock:
+            values = await asyncio.to_thread(app.state.model.run, None, feeds)
+        if any(not np.isfinite(value).all() for value in values):
+            raise HTTPException(500, "model produced non-finite output")
     except (KeyError, TypeError, ValueError, OverflowError, RuntimeError) as exc:
         raise HTTPException(400, str(exc)) from exc
     response = {"model_name": MODEL_NAME, "model_version": MODEL_VERSION, "outputs": [{"name": meta.name, "datatype": "FP32", "shape": list(value.shape), "data": value.reshape(-1).tolist()} for meta, value in zip(app.state.outputs, values)]}

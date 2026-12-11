@@ -38,9 +38,19 @@ nice -n 15 docker buildx build \
   --resource cpu-quota=50000 --resource memory=2g --sbom=true --load \
   --build-arg APP_VERSION=local --tag inference:local "$root"
 "$kind_bin" load docker-image inference:local --name "$cluster"
+if ! kubectl --context "$context" get secret inference-db >/dev/null 2>&1; then
+  password="$(openssl rand -hex 24)"
+  kubectl --context "$context" create secret generic inference-db \
+    --from-literal=POSTGRES_USER=inference \
+    --from-literal=POSTGRES_PASSWORD="$password" \
+    --from-literal=POSTGRES_DB=inference \
+    --from-literal=DATABASE_URL="postgresql://inference:$password@inference-db:5432/inference" \
+    --dry-run=client -o yaml | kubectl --context "$context" apply -f -
+fi
 kubectl --context "$context" delete job model-download --ignore-not-found
 kubectl --context "$context" apply -k "$root/k8s/local"
 kubectl --context "$context" -n kube-system rollout status deployment/metrics-server --timeout=180s
 kubectl --context "$context" rollout status deployment/inference-db --timeout=180s
 kubectl --context "$context" wait --for=condition=complete job/model-download --timeout=180s
+kubectl --context "$context" rollout restart deployment/inference
 kubectl --context "$context" rollout status deployment/inference --timeout=180s
