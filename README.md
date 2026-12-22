@@ -80,6 +80,6 @@ pip install -r requirements-test.txt
 RELEASE_VERSION=v2 python -m unittest discover -s tests -v
 ```
 
-Для проверки именно публичных образов в одноразовом kind-кластере используйте [сценарий Kubernetes](reports/kubernetes.md). При выпуске versioned-тега CI выполняет сценарий автоматически и сохраняет артефакт `release-verification` с полной диагностикой. [Нагрузочный отчёт](reports/load-test.md) содержит сырые измерения и команды повторения, а [пример БД](examples/feature-database.md) содержит значения logits.
+Для проверки именно публичных образов в одноразовом kind-кластере используйте [сценарий Kubernetes](reports/kubernetes.md). При выпуске versioned-тега CI выполняет сценарий автоматически и сохраняет артефакт `release-verification` с полной диагностикой. [Нагрузочный отчёт](reports/load-test.md) содержит сырые измерения и команды повторения, а [пример БД](examples/feature-database.md) содержит значения logits. Итоговые результаты проверки v2 собраны в [повторном аудите](reports/audit-v2.md).
 
 Файл `check.yaml` и `request.json` включены в комплект сдачи. Схема `check.yaml` взята из локальной спецификации, официальная схема проверяющей системы в предоставленных материалах отсутствует.

@@ -1,0 +1,165 @@
+2026-12-22T15:43:44Z
+NAME        REFERENCE              TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 216%/70%   2         3         3          4m26s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           4m26s
+2026-12-22T15:43:54Z
+NAME        REFERENCE              TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 216%/70%   2         3         3          4m36s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           4m36s
+2026-12-22T15:44:05Z
+NAME        REFERENCE              TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 187%/70%   2         3         3          4m47s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           4m47s
+2026-12-22T15:44:15Z
+NAME        REFERENCE              TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 187%/70%   2         3         3          4m57s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           4m57s
+2026-12-22T15:44:25Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          5m7s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           5m7s
+2026-12-22T15:44:35Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          5m17s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           5m17s
+2026-12-22T15:44:45Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          5m27s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           5m27s
+2026-12-22T15:44:55Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          5m37s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           5m37s
+2026-12-22T15:45:05Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          5m47s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           5m47s
+2026-12-22T15:45:15Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          5m57s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           5m57s
+2026-12-22T15:45:25Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          6m8s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           6m8s
+2026-12-22T15:45:36Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          6m18s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           6m18s
+2026-12-22T15:45:46Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          6m28s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           6m28s
+2026-12-22T15:45:56Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          6m38s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           6m38s
+2026-12-22T15:46:06Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          6m48s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           6m48s
+2026-12-22T15:46:16Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          6m58s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           6m58s
+2026-12-22T15:46:26Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          7m8s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           7m8s
+2026-12-22T15:46:36Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          7m18s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           7m18s
+2026-12-22T15:46:47Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          7m29s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           7m29s
+2026-12-22T15:46:57Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          7m39s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           7m39s
+2026-12-22T15:47:07Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          7m49s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           7m49s
+2026-12-22T15:47:17Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          7m59s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           7m59s
+2026-12-22T15:47:27Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          8m9s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           8m9s
+2026-12-22T15:47:37Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          8m19s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           8m19s
+2026-12-22T15:47:47Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          8m29s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           8m29s
+2026-12-22T15:47:57Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          8m39s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           8m39s
+2026-12-22T15:48:08Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          8m50s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           8m50s
+2026-12-22T15:48:18Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          9m
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           9m
+2026-12-22T15:48:28Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          9m10s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           9m10s
+2026-12-22T15:48:38Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          9m20s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           9m20s
+2026-12-22T15:48:48Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          9m30s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           9m30s
+2026-12-22T15:48:58Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          9m40s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   3/3     3            3           9m40s
+2026-12-22T15:49:08Z
+NAME        REFERENCE              TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+inference   Deployment/inference   cpu: 0%/70%   2         3         3          9m50s
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+inference   2/2     2            2           9m50s

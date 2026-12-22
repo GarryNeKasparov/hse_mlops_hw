@@ -1,0 +1,22 @@
+NAME                                READY   STATUS      RESTARTS   AGE
+pod/audit-client                    1/1     Running     0          1s
+pod/inference-6884b9b474-9p5jk      1/1     Running     0          17s
+pod/inference-6884b9b474-kfksz      1/1     Running     0          9s
+pod/inference-db-795c7cf69b-schc2   1/1     Running     0          58s
+pod/inference-ff5fdbf84-d4wxr       0/1     Completed   0          57s
+pod/model-download-mhlpg            0/1     Completed   0          58s
+
+NAME                   TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE
+service/inference      ClusterIP   10.96.213.200   <none>        8000/TCP   59s
+service/inference-db   ClusterIP   10.96.98.172    <none>        5432/TCP   59s
+service/kubernetes     ClusterIP   10.96.0.1       <none>        443/TCP    66s
+
+NAME                                      STATUS   VOLUME                    CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/inference-data      Bound    inference-data-local      1Gi        RWX                           <unset>                 59s
+persistentvolumeclaim/inference-db-data   Bound    inference-db-data-local   1Gi        RWO                           <unset>                 59s
+
+NAME                       STATUS     COMPLETIONS   DURATION   AGE
+job.batch/model-download   Complete   1/1           19s        59s
+
+NAME                                            REFERENCE              TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/inference   Deployment/inference   cpu: <unknown>/70%   2         3         2          59s

@@ -1,0 +1,2 @@
+inference-77d9d84484-kqtvp 2f06e72de813a8635c9bc0397ac447a601bdbfa7df4bebc278723b958831c9bf  /models/model.onnx
+inference-77d9d84484-mcmm4 2f06e72de813a8635c9bc0397ac447a601bdbfa7df4bebc278723b958831c9bf  /models/model.onnx

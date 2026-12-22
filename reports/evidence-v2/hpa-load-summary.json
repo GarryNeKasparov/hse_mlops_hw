@@ -1,0 +1,12 @@
+{
+  "model": "mnist-8",
+  "model_version": "v2",
+  "clients": 16,
+  "requests": 21672,
+  "successes": 21672,
+  "errors": 0,
+  "elapsed_seconds": 90.04872502399996,
+  "rps": 240.66970403216632,
+  "mean_ms": 66.45996162523063,
+  "p95_ms": 127.9527890000054
+}
