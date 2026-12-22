@@ -4,6 +4,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      verify_version:
+        description: Published tag to verify (optional)
+        required: false
+        type: string
 permissions:
   contents: read
   packages: write
@@ -34,13 +39,13 @@ jobs:
             ${{ steps.image.outputs.name }}:${{ github.sha }}
             ${{ steps.image.outputs.name }}:${{ github.ref_name }}
   verify-release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.verify_version != '')
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 22
     env:
-      RELEASE_VERSION: ${{ github.ref_name }}
-      INFERENCE_IMAGE: ghcr.io/garrynekasparov/hse_mlops_hw:${{ github.ref_name }}
+      RELEASE_VERSION: ${{ inputs.verify_version || github.ref_name }}
+      INFERENCE_IMAGE: ghcr.io/garrynekasparov/hse_mlops_hw:${{ inputs.verify_version || github.ref_name }}
       KIND_CONTEXT: kind-mlops
     steps:
       - uses: actions/checkout@v4
@@ -52,9 +57,9 @@ jobs:
         run: |
           mkdir -p evidence
           docker pull "$INFERENCE_IMAGE"
-          docker run --rm -d --name inference-release --cpus=1 --memory=2g -p 127.0.0.1:8000:8000 "$INFERENCE_IMAGE"
-          trap 'docker rm -f inference-release' EXIT
-          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/v2/health/ready
+          docker run -d --name inference-release --cpus=1 --memory=2g -p 127.0.0.1:8000:8000 "$INFERENCE_IMAGE"
+          trap 'docker logs inference-release > evidence/standalone.log 2>&1; docker rm -f inference-release' EXIT
+          curl --retry 30 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8000/v2/health/ready
           python load_test.py --requests 100 --expect-version "$RELEASE_VERSION" --output evidence/standalone-sequential.json
           python load_test.py --clients 8 --requests 400 --expect-version "$RELEASE_VERSION" --output evidence/standalone-concurrent.json
       - name: Test published images in kind
