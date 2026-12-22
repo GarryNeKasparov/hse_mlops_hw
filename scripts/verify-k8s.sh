@@ -21,19 +21,28 @@ trap '"${k[@]}" delete pod audit-client --ignore-not-found --wait=false >/dev/nu
 
 infer() {
   "${k[@]}" exec audit-client -- python -c '
-import json, sys, urllib.request
+import json, sys, time, urllib.request
 name, version = sys.argv[1:]
 url = "http://inference:8000/v2/models/" + name
-with urllib.request.urlopen(url, timeout=10) as response:
-    metadata = json.load(response)
-assert metadata["name"] == name and metadata["versions"] == [version], metadata
 body = open("/tmp/request.json", "rb").read()
 request = urllib.request.Request(url + "/versions/" + version + "/infer", body, {"Content-Type": "application/json"})
-with urllib.request.urlopen(request, timeout=10) as response:
-    result = json.load(response)
-assert result["model_name"] == name and result["model_version"] == version
-assert result["outputs"][0]["shape"] == [1, 10] and len(result["outputs"][0]["data"]) == 10
-print(json.dumps(result))
+deadline = time.monotonic() + 30
+while True:
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            metadata = json.load(response)
+        assert metadata["name"] == name and metadata["versions"] == [version], metadata
+        with urllib.request.urlopen(request, timeout=5) as response:
+            result = json.load(response)
+        assert result["model_name"] == name and result["model_version"] == version
+        assert result["outputs"][0]["shape"] == [1, 10] and len(result["outputs"][0]["data"]) == 10
+    except (OSError, AssertionError, ValueError, KeyError):
+        if time.monotonic() >= deadline:
+            raise
+        time.sleep(1)
+    else:
+        print(json.dumps(result))
+        break
 ' "$1" "$2"
 }
 
@@ -47,7 +56,7 @@ wait_replicas() {
     date -u +%FT%TZ
     "${k[@]}" get hpa inference
     "${k[@]}" get deployment inference
-    if [[ "$("${k[@]}" get deployment inference -o jsonpath='{.spec.replicas}/{.status.readyReplicas}')" == "$expected/$expected" ]]; then
+    if [[ "$("${k[@]}" get deployment inference -o jsonpath='{.spec.replicas}/{.status.readyReplicas}/{.status.availableReplicas}')" == "$expected/$expected/$expected" ]]; then
       return
     fi
     sleep 10

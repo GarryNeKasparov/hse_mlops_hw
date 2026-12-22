@@ -107,6 +107,7 @@ metadata:
   name: inference
 spec:
   replicas: 2
+  minReadySeconds: 5
   selector:
     matchLabels: {app: inference}
   template:

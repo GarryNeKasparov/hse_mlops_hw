@@ -1,8 +1,10 @@
 import asyncio
+import copy
 import json
+import random
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 import httpx
 import numpy as np
 
@@ -95,6 +97,41 @@ class HttpInferenceRegressions(unittest.IsolatedAsyncioTestCase):
         flat = await self.client.post(MODEL_URL, json=PAYLOAD)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), flat.json())
+
+    async def test_seeded_fuzzing_rejects_bad_types_and_shapes(self):
+        rng = random.Random(222)
+        mutants = [
+            ("id", [None, True, 27, [], {}, float("inf")]),
+            ("parameters", [{"x": value} for value in (None, [], {}, float("inf"))]),
+            ("outputs", [[{"name": "unknown"}], [None], {}, None]),
+            ("shape", [[1, 1, 28, 0], [1, 1, 28, True], [1, 1, 28, 29], [1, 28, 28]]),
+            ("data", [[0] * size for size in (0, 1, 783, 785, 1000)]),
+            ("name", [[], {}, None, 23, "unknown"]),
+            ("datatype", [None, "INT8", [], 32]),
+        ]
+        for field, values in mutants:
+            for _ in range(15):
+                payload = copy.deepcopy(PAYLOAD)
+                target = payload if field in ("id", "parameters", "outputs") else payload["inputs"][0]
+                target[field] = rng.choice(values)
+                response = await self.client.post(MODEL_URL, content=json.dumps(payload),
+                                                  headers={"Content-Type": "application/json"})
+                self.assertEqual(response.status_code, 400, response.text)
+                self.assertIsInstance(response.json()["error"], str)
+        response = await self.client.post(MODEL_URL, json=PAYLOAD)
+        self.assertEqual(response.status_code, 200)
+
+    async def test_brightness_change_affects_real_model_output(self):
+        with open("request.json", encoding="utf-8") as file:
+            payload = json.load(file)
+        results = []
+        with patch("app.DATABASE_URL", "postgresql://test"):
+            for brightness in (1, 2):
+                with patch("app.database_query", new=AsyncMock(return_value=(brightness,))):
+                    response = await self.client.post(MODEL_URL, json=payload)
+                self.assertEqual(response.status_code, 200, response.text)
+                results.append(response.json()["outputs"][0]["data"])
+        self.assertAlmostEqual(max(abs(a - b) for a, b in zip(*results)), 10.255628, places=4)
 
     async def test_cancellation_keeps_model_evaluation_serial(self):
         entered = threading.Event()
