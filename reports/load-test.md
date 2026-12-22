@@ -1,4 +1,27 @@
-# Inference load test
+# Inference load test — homework 1
+
+## Published hw1 image, GitHub Actions
+
+The [successful CI run](https://github.com/GarryNeKasparov/hse_mlops_hw/actions/runs/51154096556) on commit `e48b2e6` pulled the public `ghcr.io/garrynekasparov/hse_mlops_hw:hw1` image and ran it with 1 CPU and 2 GiB RAM. Both workloads validated model metadata, version and inference responses.
+
+| Clients | Requests | Successful | Errors | Mean, ms | P95, ms | Successful requests/s |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 100 | 100 | 0 | 7.17 | 7.49 | 139.15 |
+| 8 | 400 | 400 | 0 | 60.34 | 66.07 | 131.51 |
+
+Raw measurements: [sequential](hw1-standalone-sequential.json), [concurrent](hw1-standalone-concurrent.json).
+
+Reproduce by starting the published image, then running the load script:
+
+```sh
+docker run --rm --cpus=1 --memory=2g -p 8000:8000 ghcr.io/garrynekasparov/hse_mlops_hw:hw1
+# In another terminal:
+python load_test.py --requests 100 --expect-version hw1
+python load_test.py --clients 8 --requests 400 --expect-version hw1
+```
+
+# Archived measurements before splitting the homework branches
+
 
 ## Release v2 candidate, local HTTP
 
