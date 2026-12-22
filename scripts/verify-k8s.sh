@@ -50,19 +50,43 @@ rollout() {
   "${k[@]}" rollout status deployment/inference --timeout=180s
 }
 
+active_pods() {
+  "${k[@]}" get pods -l app=inference -o json | python -c '
+import json, sys
+for pod in json.load(sys.stdin)["items"]:
+    if not pod["metadata"].get("deletionTimestamp") and any(
+        condition["type"] == "Ready" and condition["status"] == "True"
+        for condition in pod["status"].get("conditions", [])
+    ):
+        print(pod["metadata"]["name"])
+'
+}
+
 wait_replicas() {
   local expected="$1" timeout="$2" started="$SECONDS"
   while (( SECONDS - started < timeout )); do
     date -u +%FT%TZ
     "${k[@]}" get hpa inference
     "${k[@]}" get deployment inference
-    if [[ "$("${k[@]}" get deployment inference -o jsonpath='{.spec.replicas}/{.status.readyReplicas}/{.status.availableReplicas}')" == "$expected/$expected/$expected" ]]; then
+    if [[ "$("${k[@]}" get deployment inference -o jsonpath='{.spec.replicas}/{.status.readyReplicas}/{.status.availableReplicas}')" == "$expected/$expected/$expected" ]] &&
+      [[ "$(active_pods | wc -l)" -eq "$expected" ]]; then
       return
     fi
     sleep 10
   done
   echo "Timed out waiting for $expected Ready replicas" >&2
   return 1
+}
+
+check_model_hashes() {
+  local pods digest pod
+  mapfile -t pods < <(active_pods)
+  [[ "${#pods[@]}" -eq 2 ]] || { echo "Expected two Ready inference pods" >&2; return 1; }
+  for pod in "${pods[@]}"; do
+    digest="$("${k[@]}" exec "$pod" -c inference -- sha256sum /models/model.onnx)" || return 1
+    [[ "${digest%% *}" == "$expected_hash" ]] || { echo "Model checksum mismatch in $pod" >&2; return 1; }
+    echo "$pod $digest"
+  done
 }
 
 sql() {
@@ -81,24 +105,17 @@ infer mnist-audit "$version" | tee "$evidence/configmap.json"
 "${k[@]}" patch configmap inference-config --type merge -p '{"data":{"MODEL_NAME":"mnist-8"}}'
 "${k[@]}" rollout restart deployment/inference
 rollout
+wait_replicas 2 120
 
 # Two replicas share the same model, and a replacement pod reuses it.
 job_uid="$("${k[@]}" get job model-download -o jsonpath='{.metadata.uid}')"
 expected_hash="$(cut -d ' ' -f1 "$root/model.sha256")"
-for pod in $("${k[@]}" get pods -l app=inference -o name); do
-  digest="$("${k[@]}" exec "$pod" -- sha256sum /models/model.onnx)"
-  [[ "${digest%% *}" == "$expected_hash" ]]
-  echo "$pod $digest"
-done | tee "$evidence/model-before.txt"
-pod="$("${k[@]}" get pods -l app=inference -o jsonpath='{.items[0].metadata.name}')"
+check_model_hashes | tee "$evidence/model-before.txt"
+pod="$(active_pods | head -n 1)"
 "${k[@]}" delete pod "$pod" --wait=true
 wait_replicas 2 180
 [[ "$("${k[@]}" get job model-download -o jsonpath='{.metadata.uid}')" == "$job_uid" ]]
-for pod in $("${k[@]}" get pods -l app=inference -o name); do
-  digest="$("${k[@]}" exec "$pod" -- sha256sum /models/model.onnx)"
-  [[ "${digest%% *}" == "$expected_hash" ]]
-  echo "$pod $digest"
-done | tee "$evidence/model-after.txt"
+check_model_hashes | tee "$evidence/model-after.txt"
 infer mnist-8 "$version" >/dev/null
 
 # PostgreSQL features affect the same request; the recovery tests exercise port-forward and persistence.
