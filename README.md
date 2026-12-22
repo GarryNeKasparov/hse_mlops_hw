@@ -20,6 +20,8 @@ curl -s http://127.0.0.1:8000/v2/models/mnist-8/infer \
 
 Метаданные доступны по `/v2` и `/v2/models/{model_name}`. Инференс принимает запросы на `/v2/models/{model_name}/infer` и `/v2/models/{model_name}/versions/{model_version}/infer`. Версия образа задаётся при сборке аргументом `APP_VERSION` и возвращается в метаданных.
 
+API проверяет типы и форму входа, поддерживает плоское и вложенное представление тензора, идентификатор запроса и выбор выходов. Ошибки возвращаются в формате OIP с полем `error`. Для слишком большого тела запроса возвращается HTTP 413.
+
 ## Docker
 
 ```sh
@@ -29,18 +31,20 @@ docker run --rm -p 8000:8000 inference:v1
 
 Модель включена в самостоятельный образ; её SHA256 проверяется при сборке. Workflow `.github/workflows/publish.yml` публикует образы в GHCR при push в `main`, теге `v*` или ручном запуске. Для Kubernetes используется фиксированный образ `ghcr.io/garrynekasparov/hse_mlops_hw:v2`.
 
-## Kubernetes
+Опубликованные версии можно запустить без сборки: `docker run --rm -p 8000:8000 ghcr.io/garrynekasparov/hse_mlops_hw:v2`.
 
-```sh
-kubectl apply -k k8s/
-kubectl -n <namespace> port-forward service/inference 8000:8000
-```
+NumPy используется как численный backend ONNX ReferenceEvaluator, а psycopg — для бонусной интеграции с PostgreSQL. SBOM публикуется вместе с образом. Согласование этих зависимостей с преподавателем является внешним требованием курса, подтверждение в репозитории отсутствует.
+
+## Kubernetes
 
 Манифесты создают PostgreSQL для настройки преобразования входных изображений, отдельные PVC для базы и модели, Job, Deployment из двух реплик, ClusterIP Service и HPA от 2 до 3 реплик. До применения production-манифестов создайте в целевом namespace Secret `inference-db` с ключами `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` и `DATABASE_URL`. Используйте значения из внешнего менеджера секретов; не храните Secret или файл с credentials в Git. Например, его можно создать из защищённого env-файла с этими четырьмя ключами:
 
 ```sh
 kubectl -n <namespace> create secret generic inference-db --from-env-file=/secure/path/inference-db.env
 kubectl apply -k k8s/ -n <namespace>
+kubectl -n <namespace> wait --for=condition=complete job/model-download --timeout=180s
+kubectl -n <namespace> rollout status deployment/inference --timeout=180s
+kubectl -n <namespace> port-forward service/inference 8000:8000
 ```
 
 PostgreSQL сохраняет данные в отдельном `ReadWriteOnce` PVC. Модель использует `ReadWriteMany`, поэтому production-кластер должен поддерживать этот режим и иметь metrics-server для HPA.
@@ -68,3 +72,14 @@ kubectl --context kind-mlops port-forward service/inference 8000:8000
 ```
 
 Кластер можно удалить вместе с локальным PV командой `scripts/local-k8s.sh down`. Для постоянного окружения применяйте production-манифесты `kubectl apply -k k8s/`, а не локальный overlay.
+
+## Проверки и отчёты
+
+```sh
+pip install -r requirements-test.txt
+RELEASE_VERSION=v2 python -m unittest discover -s tests -v
+```
+
+Для проверки именно публичных образов в одноразовом kind-кластере используйте [сценарий Kubernetes](reports/kubernetes.md). При выпуске versioned-тега CI выполняет сценарий автоматически и сохраняет артефакт `release-verification` с полной диагностикой. [Нагрузочный отчёт](reports/load-test.md) содержит сырые измерения и команды повторения, а [пример БД](examples/feature-database.md) содержит значения logits.
+
+Файл `check.yaml` и `request.json` включены в комплект сдачи. Схема `check.yaml` взята из локальной спецификации, официальная схема проверяющей системы в предоставленных материалах отсутствует.

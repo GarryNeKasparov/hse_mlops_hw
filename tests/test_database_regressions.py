@@ -41,6 +41,7 @@ class DatabaseRegressions(unittest.IsolatedAsyncioTestCase):
         model = onnx.load("model.onnx")
         initializers = {item.name for item in model.graph.initializer}
         service.app.state.inputs = [item for item in model.graph.input if item.name not in initializers]
+        service.app.state.outputs = model.graph.output
         service.app.state.db = object()
         payload = {"inputs": [{
             "name": "Input3", "datatype": "FP32", "shape": [1, 1, 28, 28], "data": [0.0] * 784,

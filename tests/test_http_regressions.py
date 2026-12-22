@@ -1,4 +1,5 @@
 import asyncio
+import json
 import threading
 import unittest
 from unittest.mock import patch
@@ -56,7 +57,73 @@ class HttpInferenceRegressions(unittest.IsolatedAsyncioTestCase):
         app.state.model = Model()
         response = await self.client.post(MODEL_URL, json=PAYLOAD)
         self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.json(), {"detail": "model produced non-finite output"})
+        self.assertEqual(response.json(), {"error": "model produced non-finite output"})
+
+    async def test_protocol_rejects_malformed_requests_with_json_error(self):
+        requests = [
+            {"id": 123}, {"id": None}, {"id": float("nan")}, {"id": "\ud800"},
+            {"parameters": []}, {"parameters": {"x": []}},
+            {"outputs": [{"name": "missing"}]}, {"outputs": ["Plus214_Output_0"]},
+            {"outputs": [{"name": "Plus214_Output_0", "parameters": []}]},
+            {"inputs": [{**PAYLOAD["inputs"][0], "parameters": {"x": None}}]},
+            {"inputs": [{**PAYLOAD["inputs"][0], "data": [3e38] * 784}]},
+        ]
+        bodies = [json.dumps({**PAYLOAD, **fields}) for fields in requests]
+        bodies.extend(["{", "[NaN]", "[" * 1100 + "0" + "]" * 1100])
+        for body in bodies:
+            with self.subTest(body=body[:80]):
+                response = await self.client.post(MODEL_URL, content=body,
+                                                  headers={"Content-Type": "application/json"})
+                self.assertEqual(response.status_code, 400, response.text)
+                self.assertIsInstance(response.json()["error"], str)
+
+    async def test_valid_id_and_requested_outputs(self):
+        payload = {**PAYLOAD, "id": "request-42", "parameters": {"flag": True},
+                   "outputs": [{"name": "Plus214_Output_0"}]}
+        response = await self.client.post(MODEL_URL, json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["id"], "request-42")
+        self.assertEqual([x["name"] for x in response.json()["outputs"]], ["Plus214_Output_0"])
+        response = await self.client.post(MODEL_URL, json={**payload, "outputs": []})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["outputs"], [])
+
+    async def test_nested_tensor_matches_flat_tensor(self):
+        nested = np.zeros((1, 1, 28, 28)).tolist()
+        response = await self.client.post(MODEL_URL, json={
+            "inputs": [{**PAYLOAD["inputs"][0], "data": nested}]})
+        flat = await self.client.post(MODEL_URL, json=PAYLOAD)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), flat.json())
+
+    async def test_cancellation_keeps_model_evaluation_serial(self):
+        entered = threading.Event()
+        second_entered = threading.Event()
+        release = threading.Event()
+
+        class Model:
+            def run(self, *args):
+                if entered.is_set():
+                    second_entered.set()
+                else:
+                    entered.set()
+                    release.wait(5)
+                return [np.zeros((1, 10), dtype=np.float32)]
+
+        app.state.model = Model()
+        first = asyncio.create_task(self.client.post(MODEL_URL, json=PAYLOAD))
+        second = None
+        try:
+            self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
+            second = asyncio.create_task(self.client.post(MODEL_URL, json=PAYLOAD))
+            self.assertFalse(await asyncio.to_thread(second_entered.wait, 0.1))
+        finally:
+            release.set()
+            if second:
+                await second
 
     async def test_oversized_input_is_rejected_before_evaluation(self):
         class Model:

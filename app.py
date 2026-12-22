@@ -1,12 +1,16 @@
 import asyncio
+import json
 import os
+from concurrent.futures import ThreadPoolExecutor
+from math import isfinite
 from math import prod
 from contextlib import asynccontextmanager
 
 import numpy as np
 import onnx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from onnx.reference import ReferenceEvaluator
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
 MODEL_NAME = os.getenv("MODEL_NAME", "mnist-8")
@@ -30,18 +34,26 @@ async def lifespan(app: FastAPI):
     app.state.model.run(None, {"Input3": np.zeros((1, 1, 28, 28), dtype=np.float32)})
     app.state.db = None
     app.state.db_lock = asyncio.Lock()
-    app.state.model_lock = asyncio.Semaphore(1)
+    app.state.model_executor = ThreadPoolExecutor(max_workers=1)
     if DATABASE_URL:
         try:
             await connect_database()
         except Exception:
             pass
-    yield
-    if app.state.db:
-        await app.state.db.close()
+    try:
+        yield
+    finally:
+        app.state.model_executor.shutdown(wait=True, cancel_futures=True)
+        if app.state.db:
+            await app.state.db.close()
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def protocol_error(request: Request, exc: StarletteHTTPException):
+    return JSONResponse({"error": str(exc.detail)}, status_code=exc.status_code, headers=exc.headers)
 
 
 class LimitRequestBody:
@@ -56,7 +68,7 @@ class LimitRequestBody:
         limit = 64 * 1024
         length = dict(scope["headers"]).get(b"content-length", b"")
         if length.isdigit() and int(length) > limit:
-            await JSONResponse({"detail": "request body too large"}, status_code=413)(scope, receive, send)
+            await JSONResponse({"error": "request body too large"}, status_code=413)(scope, receive, send)
             return
 
         size = 0
@@ -174,9 +186,7 @@ def live():
 async def model_ready(model_name: str, model_version: str = MODEL_VERSION):
     if model_name != MODEL_NAME or model_version != MODEL_VERSION:
         raise HTTPException(404, "model version not found")
-    if hasattr(app.state, "model"):
-        await check_database_ready()
-    return {"ready": hasattr(app.state, "model")}
+    return await ready()
 
 
 @app.get("/v2")
@@ -203,12 +213,57 @@ def metadata(model_name: str, model_version: str = MODEL_VERSION):
 
 @app.post("/v2/models/{model_name}/infer")
 @app.post("/v2/models/{model_name}/versions/{model_version}/infer")
+async def infer_http(model_name: str, request: Request, model_version: str = MODEL_VERSION):
+    try:
+        payload = json.loads(await request.body(), parse_constant=reject_json_constant)
+    except (ValueError, RecursionError) as exc:
+        raise HTTPException(400, "invalid JSON request") from exc
+    return await infer(model_name, payload, model_version)
+
+
+def reject_json_constant(value):
+    raise ValueError(f"{value} is not valid JSON")
+
+
+def validate_parameters(item):
+    if "parameters" in item:
+        parameters = item["parameters"]
+        if not isinstance(parameters, dict) or any(
+            type(value) not in (str, bool, int, float)
+            or (type(value) is float and not isfinite(value))
+            for value in parameters.values()
+        ):
+            raise ValueError("parameters must be an object with string, boolean or finite numeric values")
+
+
+def evaluate(feeds):
+    with np.errstate(over="raise", invalid="raise"):
+        return app.state.model.run(None, feeds)
+
+
 async def infer(model_name: str, request: dict, model_version: str = MODEL_VERSION):
     if model_name != MODEL_NAME or model_version != MODEL_VERSION:
         raise HTTPException(404, "model not found")
     try:
         if not isinstance(request, dict) or not isinstance(request.get("inputs"), list):
             raise ValueError("inputs must be a list")
+        if "id" in request:
+            if not isinstance(request["id"], str):
+                raise ValueError("id must be a string")
+            request["id"].encode("utf-8")
+        validate_parameters(request)
+        outputs = {item.name: item for item in app.state.outputs}
+        requested = request.get("outputs", [{"name": name} for name in outputs])
+        if not isinstance(requested, list):
+            raise ValueError("outputs must be a list")
+        names = []
+        for item in requested:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str) or item["name"] not in outputs:
+                raise ValueError("unknown or invalid requested output")
+            validate_parameters(item)
+            names.append(item["name"])
+        if len(set(names)) != len(names):
+            raise ValueError("requested outputs must be unique")
         feeds = {}
         expected = {item.name: item for item in app.state.inputs}
         if len(request["inputs"]) != len(expected):
@@ -216,6 +271,7 @@ async def infer(model_name: str, request: dict, model_version: str = MODEL_VERSI
         for item in request["inputs"]:
             if not isinstance(item, dict) or not {"name", "datatype", "shape", "data"} <= item.keys():
                 raise ValueError("each input needs name, datatype, shape, and data")
+            validate_parameters(item)
             name = item["name"]
             if name not in expected or item["datatype"] != "FP32":
                 raise ValueError("input name or datatype does not match model metadata")
@@ -229,11 +285,19 @@ async def infer(model_name: str, request: dict, model_version: str = MODEL_VERSI
             if size > 784:
                 raise ValueError("input exceeds model input size")
             data = item["data"]
-            if not isinstance(data, list) or len(data) != size:
+            if not isinstance(data, list) or len(data) not in (size, shape[0]):
+                raise ValueError("input data size is invalid")
+            if data and isinstance(data[0], list):
+                items = np.asarray(data, dtype=object)
+                if list(items.shape) != shape:
+                    raise ValueError("nested input does not match shape")
+                data = items.reshape(-1).tolist()
+            if len(data) != size:
                 raise ValueError("input data size is invalid")
             if any(type(value) not in (int, float) for value in data):
-                raise ValueError("input data must be a flat list of numbers")
-            value = np.asarray(data, dtype=np.float32)
+                raise ValueError("input data must contain numbers")
+            with np.errstate(over="ignore", invalid="ignore"):
+                value = np.asarray(data, dtype=np.float32)
             if not np.isfinite(value).all():
                 raise ValueError("input data size or values are invalid")
             value = value.reshape(shape)
@@ -245,13 +309,18 @@ async def infer(model_name: str, request: dict, model_version: str = MODEL_VERSI
             feeds[name] = value
         if set(feeds) != set(expected):
             raise ValueError("all model inputs are required")
-        async with app.state.model_lock:
-            values = await asyncio.to_thread(app.state.model.run, None, feeds)
-        if any(not np.isfinite(value).all() for value in values):
-            raise HTTPException(500, "model produced non-finite output")
-    except (KeyError, TypeError, ValueError, OverflowError, RuntimeError) as exc:
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(400, str(exc)) from exc
-    response = {"model_name": MODEL_NAME, "model_version": MODEL_VERSION, "outputs": [{"name": meta.name, "datatype": "FP32", "shape": list(value.shape), "data": value.reshape(-1).tolist()} for meta, value in zip(app.state.outputs, values)]}
+    try:
+        values = await asyncio.get_running_loop().run_in_executor(app.state.model_executor, evaluate, feeds)
+    except FloatingPointError as exc:
+        raise HTTPException(400, "input exceeds the model's numerical range") from exc
+    except Exception as exc:
+        raise HTTPException(500, "model evaluation failed") from exc
+    if any(not np.isfinite(value).all() for value in values):
+        raise HTTPException(500, "model produced non-finite output")
+    results = dict(zip(outputs, values))
+    response = {"model_name": MODEL_NAME, "model_version": MODEL_VERSION, "outputs": [{"name": name, "datatype": "FP32", "shape": list(results[name].shape), "data": results[name].reshape(-1).tolist()} for name in names]}
     if "id" in request:
         response["id"] = request["id"]
     return response

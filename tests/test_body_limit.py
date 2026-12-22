@@ -36,6 +36,7 @@ class HttpBodyLimitTest(unittest.IsolatedAsyncioTestCase):
             headers={"Content-Type": "application/json"},
         )
         self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.json(), {"error": "request body too large"})
 
     async def test_oversized_stream_without_content_length_is_rejected(self):
         async def chunks():
@@ -49,6 +50,7 @@ class HttpBodyLimitTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn("content-length", response.request.headers)
         self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.json(), {"error": "request body too large"})
 
     async def test_request_within_limit_still_infers(self):
         body = json.dumps(PAYLOAD).encode()

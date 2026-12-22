@@ -6,6 +6,7 @@ kind_bin="$root/.local/bin/kind"
 cluster=mlops
 context="kind-$cluster"
 action="${1:-up}"
+release_image="${INFERENCE_IMAGE:-}"
 
 if [[ ! -x "$kind_bin" ]]; then
   mkdir -p "$(dirname "$kind_bin")"
@@ -34,10 +35,12 @@ if ! "$kind_bin" get clusters | grep -qx "$cluster"; then
 fi
 
 docker update --cpus=2 --memory=4g --memory-swap=4g "$cluster-control-plane" >/dev/null
-nice -n 15 docker buildx build \
-  --resource cpu-quota=50000 --resource memory=2g --sbom=true --load \
-  --build-arg APP_VERSION=local --tag inference:local "$root"
-"$kind_bin" load docker-image inference:local --name "$cluster"
+if [[ -z "$release_image" ]]; then
+  nice -n 15 docker buildx build \
+    --resource cpu-quota=50000 --resource memory=2g --sbom=true --load \
+    --build-arg APP_VERSION=local --tag inference:local "$root"
+  "$kind_bin" load docker-image inference:local --name "$cluster"
+fi
 if ! kubectl --context "$context" get secret inference-db >/dev/null 2>&1; then
   password="$(openssl rand -hex 24)"
   kubectl --context "$context" create secret generic inference-db \
@@ -48,7 +51,13 @@ if ! kubectl --context "$context" get secret inference-db >/dev/null 2>&1; then
     --dry-run=client -o yaml | kubectl --context "$context" apply -f -
 fi
 kubectl --context "$context" delete job model-download --ignore-not-found
-kubectl --context "$context" apply -k "$root/k8s/local"
+if [[ -n "$release_image" ]]; then
+  kubectl --context "$context" kustomize "$root/k8s/local" |
+    sed "s|image: inference:local$|image: $release_image|" |
+    kubectl --context "$context" apply -f -
+else
+  kubectl --context "$context" apply -k "$root/k8s/local"
+fi
 kubectl --context "$context" -n kube-system rollout status deployment/metrics-server --timeout=180s
 kubectl --context "$context" rollout status deployment/inference-db --timeout=180s
 kubectl --context "$context" wait --for=condition=complete job/model-download --timeout=180s
