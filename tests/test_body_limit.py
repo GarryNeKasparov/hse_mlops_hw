@@ -17,7 +17,7 @@ class HttpBodyLimitTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.life = lifespan(app)
         await self.life.__aenter__()
-        self.original_state = (app.state.model, app.state.db, app.state.inputs)
+        self.original_state = (app.state.model, app.state.inputs)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
             base_url="http://test",
@@ -25,7 +25,7 @@ class HttpBodyLimitTest(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.aclose()
-        app.state.model, app.state.db, app.state.inputs = self.original_state
+        app.state.model, app.state.inputs = self.original_state
         await self.life.__aexit__(None, None, None)
 
     async def test_oversized_content_length_is_rejected_before_json_parsing(self):

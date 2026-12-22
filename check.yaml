@@ -3,6 +3,3 @@ port: 8000
 request: request.json
 bonuses:
   load_test: reports/load-test.md
-  rollout: true
-  hpa: true
-  feature_database: true

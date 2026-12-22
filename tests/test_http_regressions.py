@@ -4,7 +4,7 @@ import json
 import random
 import threading
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 import httpx
 import numpy as np
 
@@ -21,35 +21,13 @@ class HttpInferenceRegressions(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.life = lifespan(app)
         await self.life.__aenter__()
-        self.original_state = (app.state.model, app.state.db, app.state.inputs)
+        self.original_state = (app.state.model, app.state.inputs)
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test")
 
     async def asyncTearDown(self):
         await self.client.aclose()
-        app.state.model, app.state.db, app.state.inputs = self.original_state
+        app.state.model, app.state.inputs = self.original_state
         await self.life.__aexit__(None, None, None)
-
-    async def test_brightness_cannot_turn_finite_input_nonfinite(self):
-        class Cursor:
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                pass
-
-            async def execute(self, *args):
-                pass
-
-            async def fetchone(self):
-                return (float("inf"),)
-
-        class Database:
-            def cursor(self):
-                return Cursor()
-
-        app.state.db = Database()
-        response = await self.client.post(MODEL_URL, json=PAYLOAD)
-        self.assertEqual(response.status_code, 503)
 
     async def test_nonfinite_model_output_is_not_returned_as_success(self):
         class Model:
@@ -120,18 +98,6 @@ class HttpInferenceRegressions(unittest.IsolatedAsyncioTestCase):
                 self.assertIsInstance(response.json()["error"], str)
         response = await self.client.post(MODEL_URL, json=PAYLOAD)
         self.assertEqual(response.status_code, 200)
-
-    async def test_brightness_change_affects_real_model_output(self):
-        with open("request.json", encoding="utf-8") as file:
-            payload = json.load(file)
-        results = []
-        with patch("app.DATABASE_URL", "postgresql://test"):
-            for brightness in (1, 2):
-                with patch("app.database_query", new=AsyncMock(return_value=(brightness,))):
-                    response = await self.client.post(MODEL_URL, json=payload)
-                self.assertEqual(response.status_code, 200, response.text)
-                results.append(response.json()["outputs"][0]["data"])
-        self.assertAlmostEqual(max(abs(a - b) for a, b in zip(*results)), 10.255628, places=4)
 
     async def test_cancellation_keeps_model_evaluation_serial(self):
         entered = threading.Event()

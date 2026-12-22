@@ -16,9 +16,6 @@ from starlette.responses import JSONResponse
 MODEL_NAME = os.getenv("MODEL_NAME", "mnist-8")
 MODEL_PATH = os.getenv("MODEL_PATH", "model.onnx")
 MODEL_VERSION = os.getenv("MODEL_VERSION", "1")
-DATABASE_URL = os.getenv("DATABASE_URL")
-DB_TIMEOUT = 5
-DB_QUEUE_TIMEOUT = 1
 
 
 @asynccontextmanager
@@ -32,20 +29,11 @@ async def lifespan(app: FastAPI):
     app.state.inputs = model.graph.input
     app.state.outputs = model.graph.output
     app.state.model.run(None, {"Input3": np.zeros((1, 1, 28, 28), dtype=np.float32)})
-    app.state.db = None
-    app.state.db_lock = asyncio.Lock()
     app.state.model_executor = ThreadPoolExecutor(max_workers=1)
-    if DATABASE_URL:
-        try:
-            await connect_database()
-        except Exception:
-            pass
     try:
         yield
     finally:
         app.state.model_executor.shutdown(wait=True, cancel_futures=True)
-        if app.state.db:
-            await app.state.db.close()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -87,93 +75,11 @@ class LimitRequestBody:
 app.add_middleware(LimitRequestBody)
 
 
-async def connect_database():
-    import psycopg
-
-    connection = await asyncio.wait_for(psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True), timeout=DB_TIMEOUT)
-    try:
-        await asyncio.wait_for(connection.execute("CREATE TABLE IF NOT EXISTS image_features (name TEXT PRIMARY KEY, value REAL NOT NULL)"), timeout=DB_TIMEOUT)
-        await asyncio.wait_for(connection.execute("INSERT INTO image_features VALUES ('brightness', 1) ON CONFLICT DO NOTHING"), timeout=DB_TIMEOUT)
-    except BaseException:
-        try:
-            await connection.close()
-        except Exception:
-            pass
-        raise
-    app.state.db = connection
-
-
-async def database_query(statement):
-    try:
-        async with asyncio.timeout(DB_TIMEOUT):
-            try:
-                await asyncio.wait_for(app.state.db_lock.acquire(), timeout=DB_QUEUE_TIMEOUT)
-            except asyncio.TimeoutError as exc:
-                raise HTTPException(503, "database is busy") from exc
-            try:
-                if app.state.db is None:
-                    try:
-                        await connect_database()
-                    except Exception as exc:
-                        raise HTTPException(503, "database is unavailable") from exc
-                try:
-                    return await _database_query(statement)
-                except Exception as first_error:
-                    if not DATABASE_URL:
-                        raise HTTPException(503, "database is unavailable") from first_error
-                    previous = app.state.db
-                    app.state.db = None
-                    try:
-                        if previous:
-                            await previous.close()
-                    except Exception:
-                        pass
-                    try:
-                        await connect_database()
-                        return await _database_query(statement)
-                    except Exception as exc:
-                        failed = app.state.db
-                        app.state.db = None
-                        try:
-                            if failed:
-                                await failed.close()
-                        except Exception:
-                            pass
-                        raise HTTPException(503, "database is unavailable") from exc
-            finally:
-                if app.state.db_lock.locked():
-                    app.state.db_lock.release()
-    except TimeoutError as exc:
-        raise HTTPException(503, "database is unavailable") from exc
-
-
-async def _database_query(statement):
-    async def query():
-        async with app.state.db.cursor() as cursor:
-            await cursor.execute(statement)
-            return await cursor.fetchone()
-
-    return await asyncio.wait_for(query(), timeout=DB_TIMEOUT)
-
-
 @app.get("/v2/health/ready")
 async def ready():
     if not hasattr(app.state, "model"):
         raise HTTPException(503, "model is loading")
-    await check_database_ready()
     return {"ready": True}
-
-
-async def check_database_ready():
-    if DATABASE_URL or app.state.db:
-        await brightness()
-
-
-async def brightness():
-    row = await database_query("SELECT value FROM image_features WHERE name = 'brightness'")
-    if row is None or not np.isfinite(row[0]):
-        raise HTTPException(503, "brightness feature is unavailable")
-    return row[0]
 
 
 @app.get("/v2/health/live")
@@ -301,11 +207,6 @@ async def infer(model_name: str, request: dict, model_version: str = MODEL_VERSI
             if not np.isfinite(value).all():
                 raise ValueError("input data size or values are invalid")
             value = value.reshape(shape)
-            if app.state.db or DATABASE_URL:
-                with np.errstate(over="ignore", invalid="ignore"):
-                    value *= await brightness()
-                if not np.isfinite(value).all():
-                    raise ValueError("brightness feature produced non-finite input")
             feeds[name] = value
         if set(feeds) != set(expected):
             raise ValueError("all model inputs are required")
