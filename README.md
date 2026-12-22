@@ -1,4 +1,6 @@
-# MNIST inference
+# ДЗ2 — MNIST inference в Kubernetes
+
+Самостоятельное решение ДЗ1 находится в ветке `hw1`. Здесь сохранены сервис, манифесты и доказательства выполнения ДЗ2.
 
 HTTP-сервис на FastAPI исполняет ONNX-модель `onnxmodelzoo/mnist-8` через ONNX ReferenceEvaluator и предоставляет Open Inference Protocol API. Внешний вход: `Input3`, FP32 `[1, 1, 28, 28]`; выход: `Plus214_Output_0`, FP32 `[1, 10]`.
 
