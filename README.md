@@ -29,9 +29,11 @@ docker build --build-arg APP_VERSION=v1 -t inference:v1 .
 docker run --rm -p 8000:8000 inference:v1
 ```
 
-Модель включена в самостоятельный образ; её SHA256 проверяется при сборке. Workflow `.github/workflows/publish.yml` публикует образы в GHCR при push в `main`, теге `v*` или ручном запуске. Для Kubernetes используется фиксированный образ `ghcr.io/garrynekasparov/hse_mlops_hw:v2`.
+Модель включена в самостоятельный образ; её SHA256 проверяется при сборке. Workflow `.github/workflows/publish.yml` публикует образы в GHCR при push в `main`, теге `v*` или ручном запуске. Для Kubernetes используется фиксированный образ `ghcr.io/garrynekasparov/hse_mlops_hw:v3`.
 
-Опубликованные версии можно запустить без сборки: `docker run --rm -p 8000:8000 ghcr.io/garrynekasparov/hse_mlops_hw:v2`.
+Новые сборки публикуются единым OCI-индексом для `linux/amd64` и `linux/arm64`. CI запускает образ по digest на обеих архитектурах (ARM64 через QEMU) и проверяет готовность, метаданные и реальный инференс. Ранее опубликованные v1 и v2 доступны для AMD64.
+
+Опубликованные версии можно запустить без сборки: `docker run --rm -p 8000:8000 ghcr.io/garrynekasparov/hse_mlops_hw:v3`.
 
 NumPy используется как численный backend ONNX ReferenceEvaluator, а psycopg — для бонусной интеграции с PostgreSQL. SBOM публикуется вместе с образом. Согласование этих зависимостей с преподавателем является внешним требованием курса, подтверждение в репозитории отсутствует.
 
@@ -77,7 +79,7 @@ kubectl --context kind-mlops port-forward service/inference 8000:8000
 
 ```sh
 pip install -r requirements-test.txt
-RELEASE_VERSION=v2 python -m unittest discover -s tests -v
+RELEASE_VERSION=v3 python -m unittest discover -s tests -v
 ```
 
 Для проверки именно публичных образов в одноразовом kind-кластере используйте [сценарий Kubernetes](reports/kubernetes.md). При выпуске versioned-тега CI выполняет сценарий автоматически и сохраняет артефакт `release-verification` с полной диагностикой. [Нагрузочный отчёт](reports/load-test.md) содержит сырые измерения и команды повторения, а [пример БД](examples/feature-database.md) содержит значения logits. Итоговые результаты проверки v2 собраны в [повторном аудите](reports/audit-v2.md).

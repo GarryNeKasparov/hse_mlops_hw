@@ -85,7 +85,7 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: copy-model
-          image: ghcr.io/garrynekasparov/hse_mlops_hw:v2
+          image: ghcr.io/garrynekasparov/hse_mlops_hw:v3
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
@@ -125,7 +125,7 @@ spec:
             - {name: model, mountPath: /models, readOnly: true}
       containers:
         - name: inference
-          image: ghcr.io/garrynekasparov/hse_mlops_hw:v2
+          image: ghcr.io/garrynekasparov/hse_mlops_hw:v3
           ports:
             - {name: http, containerPort: 8000}
           env:

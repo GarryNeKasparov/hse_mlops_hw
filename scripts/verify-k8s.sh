@@ -6,7 +6,7 @@ context="${KIND_CONTEXT:?Select a disposable kind context with KIND_CONTEXT}"
 [[ "$context" == kind-* ]] || { echo "A disposable kind context is required" >&2; exit 2; }
 k=(kubectl --context "$context" -n default)
 image=ghcr.io/garrynekasparov/hse_mlops_hw
-version="${RELEASE_VERSION:-v2}"
+version="${RELEASE_VERSION:-v3}"
 evidence="${1:-/tmp/inference-k8s-evidence}"
 mkdir -p "$evidence"
 
