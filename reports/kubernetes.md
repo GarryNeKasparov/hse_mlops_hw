@@ -8,7 +8,7 @@ The released image is used by both the model-loading Job and inference Deploymen
 
 ```sh
 kubectl -n <namespace> delete job model-download
-kubectl apply -k k8s/ -n <namespace>
+kubectl apply -f deploy/local/base/inference.yaml -n <namespace>
 kubectl -n <namespace> wait --for=condition=complete job/model-download --timeout=180s
 kubectl -n <namespace> rollout restart deployment/inference
 kubectl -n <namespace> rollout status deployment/inference --timeout=180s

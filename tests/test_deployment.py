@@ -8,15 +8,16 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "k8s/local/base/inference.yaml"
+MANIFEST = ROOT / "deploy/local/base/inference.yaml"
 SCRIPT = ROOT / "scripts/local-k8s.sh"
 
 
 class DeploymentSafetyTest(unittest.TestCase):
-    def test_database_password_is_not_committed_as_a_default(self):
+    def test_postgres_password_is_not_committed_as_a_default(self):
         source = "\n".join(
             path.read_text()
-            for path in (ROOT / "k8s").rglob("*.yaml")
+            for directory in (ROOT / "k8s", ROOT / "deploy/local")
+            for path in directory.rglob("*.yaml")
         )
         # Fail on any literal password value in the checked-in Kubernetes config.
         self.assertIsNone(re.search(r"(?m)^\s*POSTGRES_PASSWORD:\s*\S+", source))
@@ -34,8 +35,8 @@ class DeploymentSafetyTest(unittest.TestCase):
         self.assertIn("secretKeyRef: {name: inference-db, key: DATABASE_URL}", source)
 
     def test_local_pvcs_are_explicitly_bound_to_separate_static_volumes(self):
-        pv = (ROOT / "k8s/local/inference-data-pv.yaml").read_text()
-        overlay = (ROOT / "k8s/local/kustomization.yaml").read_text()
+        pv = (ROOT / "deploy/local/inference-data-pv.yaml").read_text()
+        overlay = (ROOT / "deploy/local/kustomization.yaml").read_text()
         for name in ("inference-data", "inference-db-data"):
             self.assertIn(f"name: {name}-local", pv)
             self.assertIn(f"name: {name}", pv)
@@ -50,11 +51,11 @@ class DeploymentSafetyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "scripts").mkdir()
-            (root / "k8s/local").mkdir(parents=True)
+            (root / "deploy/local").mkdir(parents=True)
             (root / ".local/bin").mkdir(parents=True)
             shutil.copy(SCRIPT, root / "scripts/local-k8s.sh")
-            (root / "k8s/local/kind.yaml").touch()
-            (root / "k8s/local").joinpath("kustomization.yaml").touch()
+            (root / "deploy/local/kind.yaml").touch()
+            (root / "deploy/local").joinpath("kustomization.yaml").touch()
             (root / ".local/bin/kind").write_text(
                 "#!/bin/sh\n"
                 "case \"$1\" in get) echo mlops;; esac\n"

@@ -1,8 +1,13 @@
 transport: http
 port: 8000
 request: request.json
-bonuses:
-  load_test: reports/load-test.md
-  rollout: true
-  hpa: true
-  feature_database: true
+updateImage: ghcr.io/garrynekasparov/hse_mlops_hw:v5
+hpa: true
+db:
+  deployment: inference-db
+  container: redis
+  keys: [REDIS_PASSWORD]
+  mutate: [sh, -c, 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SET brightness 2']
+  output: Plus214_Output_0
+  before: [-1.0465806722640991, 8.11490535736084, 2.312692642211914, -1.8256958723068237, -0.24224437773227692, -2.165031671524048, -4.714208602905273, -2.4373416900634766, -1.8804198503494263, -5.613588333129883]
+  after: [-3.321485996246338, 18.370532989501953, 4.365622043609619, -4.645924091339111, 0.5491319894790649, -4.076357364654541, -10.708885192871094, -5.382857799530029, -5.2428154945373535, -12.013755798339844]

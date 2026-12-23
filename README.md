@@ -57,22 +57,28 @@ curl -s http://127.0.0.1:8000/v2/models/mnist-8/infer \
 | `MODEL_PATH` | `model.onnx` |
 | `MODEL_VERSION` | `1` (в образе задаётся через `APP_VERSION`) |
 | `DATABASE_URL` | PostgreSQL DSN, опционально |
+| `REDIS_HOST` | Хост Redis, опционально |
+| `REDIS_PASSWORD` | Пароль Redis из Secret |
 
 ## Kubernetes
 
-Deployment (2–3 реплики), ClusterIP Service, HPA по CPU, Job для загрузки ONNX-модели на общий PVC и PostgreSQL с отдельным PVC. Требуется хранилище с поддержкой ReadWriteMany и ReadWriteOnce, а также metrics-server.
+Манифесты в `k8s/` предназначены для HW2. Deployment (2–3 реплики), ClusterIP Service, HPA по CPU, Job для загрузки ONNX-модели на общий PVC и Redis с отдельным PVC. Требуется динамический provisioner ReadWriteOnce и metrics-server. Проверка рассчитана на размещение реплик с общим томом на одном узле. Secret содержит учебный пароль Redis, который при самостоятельном развёртывании следует заменить.
 
-Secret `inference-db` содержит `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` и `DATABASE_URL`.
+Образы `v4` и `v5` нужны для проверки обновления и отката. Для локального прогона в существующем kind-кластере их можно собрать и загрузить без публикации:
 
 ```sh
-kubectl -n <namespace> create secret generic inference-db --from-env-file=inference-db.env
-kubectl apply -k k8s/ -n <namespace>
-kubectl -n <namespace> wait --for=condition=complete job/model-download --timeout=180s
-kubectl -n <namespace> rollout status deployment/inference --timeout=180s
-kubectl -n <namespace> port-forward service/inference 8000:8000
+for version in v4 v5; do
+  image=ghcr.io/garrynekasparov/hse_mlops_hw:$version
+  docker build --build-arg APP_VERSION=$version -t "$image" .
+  .local/bin/kind load docker-image "$image" --name mlops
+done
+install -m 700 docs/hw2-linux-amd64 /tmp/mlops-hw2-checker
+/tmp/mlops-hw2-checker -manifests -no-upload
 ```
 
 ### kind
+
+Для воспроизведения ранее выполненных проверок PostgreSQL используется отдельный overlay в `deploy/local/`.
 
 ```sh
 scripts/local-k8s.sh up
@@ -90,7 +96,7 @@ GitHub Actions публикует контейнеры в [GHCR](https://github.
 
 ```sh
 pip install -r requirements-test.txt
-RELEASE_VERSION=v3 python -m unittest discover -s tests -v
+RELEASE_VERSION=v4 python -m unittest discover -s tests -v
 ```
 
 - [Нагрузочное тестирование](reports/load-test.md)

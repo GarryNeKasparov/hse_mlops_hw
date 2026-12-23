@@ -118,6 +118,16 @@ class DatabaseRegressions(unittest.IsolatedAsyncioTestCase):
                 await service.database_query("SELECT 1")
         connect.assert_awaited_once()
 
+    async def test_redis_brightness_reads_current_value_and_handles_invalid_values(self):
+        client = types.SimpleNamespace(get=AsyncMock(side_effect=[None, b"1", b"2", b"nan"]), set=AsyncMock())
+        with patch.object(service, "REDIS_HOST", "redis"), patch.object(service.app.state, "redis", client, create=True):
+            self.assertEqual(await service.brightness(), 1)
+            client.set.assert_awaited_once_with("brightness", "1", nx=True)
+            self.assertEqual(await service.brightness(), 2)
+            with self.assertRaises(HTTPException) as error:
+                await service.brightness()
+            self.assertEqual(error.exception.status_code, 503)
+
 
 if __name__ == "__main__":
     unittest.main()

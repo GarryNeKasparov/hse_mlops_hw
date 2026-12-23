@@ -18,18 +18,16 @@ class ReleaseConsistencyTest(unittest.TestCase):
         self.assertRegex(dockerfile, r"(?m)^ARG APP_VERSION=")
         self.assertRegex(dockerfile, r"(?m)^ENV MODEL_VERSION=\$APP_VERSION$")
 
-    def test_production_model_job_and_service_use_this_release_image(self):
-        manifest = (ROOT / "k8s/local/base/inference.yaml").read_text()
+    def test_production_model_job_and_service_use_the_same_release_image(self):
+        manifest = (ROOT / "k8s/inference.yaml").read_text()
         image_refs = re.findall(r"(?m)^\s*image:\s*(ghcr\.io/[^\s]+)", manifest)
         app_images = [image for image in image_refs if image.startswith("ghcr.io/garrynekasparov/hse_mlops_hw:")]
-        self.assertEqual(
-            app_images,
-            [
-                f"ghcr.io/garrynekasparov/hse_mlops_hw:{RELEASE_VERSION}",
-                f"ghcr.io/garrynekasparov/hse_mlops_hw:{RELEASE_VERSION}",
-            ],
-            "model copy Job and inference Deployment must run the image built for this release",
-        )
+        self.assertEqual(len(app_images), 2)
+        self.assertEqual(app_images[0], app_images[1])
+        config = (ROOT / "check.yaml").read_text()
+        update = re.search(r"(?m)^updateImage:\s*(\S+)$", config).group(1)
+        self.assertNotEqual(update, app_images[0])
+        self.assertIn(f"ghcr.io/garrynekasparov/hse_mlops_hw:{RELEASE_VERSION}", [app_images[0], update])
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ case "$action" in
 esac
 
 if ! "$kind_bin" get clusters | grep -qx "$cluster"; then
-  nice -n 15 "$kind_bin" create cluster --name "$cluster" --config "$root/k8s/local/kind.yaml"
+  nice -n 15 "$kind_bin" create cluster --name "$cluster" --config "$root/deploy/local/kind.yaml"
 fi
 
 docker update --cpus=2 --memory=4g --memory-swap=4g "$cluster-control-plane" >/dev/null
@@ -52,11 +52,11 @@ if ! kubectl --context "$context" get secret inference-db >/dev/null 2>&1; then
 fi
 kubectl --context "$context" delete job model-download --ignore-not-found
 if [[ -n "$release_image" ]]; then
-  kubectl --context "$context" kustomize "$root/k8s/local" |
+  kubectl --context "$context" kustomize "$root/deploy/local" |
     sed "s|image: inference:local$|image: $release_image|" |
     kubectl --context "$context" apply -f -
 else
-  kubectl --context "$context" apply -k "$root/k8s/local"
+  kubectl --context "$context" apply -k "$root/deploy/local"
 fi
 kubectl --context "$context" -n kube-system rollout status deployment/metrics-server --timeout=180s
 kubectl --context "$context" rollout status deployment/inference-db --timeout=180s

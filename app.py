@@ -17,6 +17,7 @@ MODEL_NAME = os.getenv("MODEL_NAME", "mnist-8")
 MODEL_PATH = os.getenv("MODEL_PATH", "model.onnx")
 MODEL_VERSION = os.getenv("MODEL_VERSION", "1")
 DATABASE_URL = os.getenv("DATABASE_URL")
+REDIS_HOST = os.getenv("REDIS_HOST")
 DB_TIMEOUT = 5
 DB_QUEUE_TIMEOUT = 1
 
@@ -33,6 +34,11 @@ async def lifespan(app: FastAPI):
     app.state.outputs = model.graph.output
     app.state.model.run(None, {"Input3": np.zeros((1, 1, 28, 28), dtype=np.float32)})
     app.state.db = None
+    app.state.redis = None
+    if REDIS_HOST:
+        from redis.asyncio import Redis
+
+        app.state.redis = Redis(host=REDIS_HOST, password=os.getenv("REDIS_PASSWORD"), socket_timeout=DB_TIMEOUT, socket_connect_timeout=DB_TIMEOUT)
     app.state.db_lock = asyncio.Lock()
     app.state.model_executor = ThreadPoolExecutor(max_workers=1)
     if DATABASE_URL:
@@ -46,6 +52,8 @@ async def lifespan(app: FastAPI):
         app.state.model_executor.shutdown(wait=True, cancel_futures=True)
         if app.state.db:
             await app.state.db.close()
+        if app.state.redis:
+            await app.state.redis.aclose()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -165,11 +173,25 @@ async def ready():
 
 
 async def check_database_ready():
-    if DATABASE_URL or app.state.db:
+    if REDIS_HOST or DATABASE_URL or app.state.db:
         await brightness()
 
 
 async def brightness():
+    if REDIS_HOST:
+        try:
+            async with asyncio.timeout(DB_TIMEOUT):
+                client = app.state.redis
+                value = await client.get("brightness")
+                if value is None:
+                    await client.set("brightness", "1", nx=True)
+                    value = await client.get("brightness")
+                feature = float(value)
+                if not isfinite(feature):
+                    raise ValueError("non-finite brightness")
+                return feature
+        except Exception as exc:
+            raise HTTPException(503, "brightness feature is unavailable") from exc
     row = await database_query("SELECT value FROM image_features WHERE name = 'brightness'")
     if row is None or not np.isfinite(row[0]):
         raise HTTPException(503, "brightness feature is unavailable")
@@ -301,7 +323,7 @@ async def infer(model_name: str, request: dict, model_version: str = MODEL_VERSI
             if not np.isfinite(value).all():
                 raise ValueError("input data size or values are invalid")
             value = value.reshape(shape)
-            if app.state.db or DATABASE_URL:
+            if REDIS_HOST or app.state.db or DATABASE_URL:
                 with np.errstate(over="ignore", invalid="ignore"):
                     value *= await brightness()
                 if not np.isfinite(value).all():
