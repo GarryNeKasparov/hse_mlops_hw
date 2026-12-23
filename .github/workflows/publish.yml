@@ -16,6 +16,8 @@ jobs:
   publish:
     if: github.event_name != 'workflow_dispatch' || inputs.verify_version == ''
     runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,22 +47,31 @@ jobs:
           tags: |
             ${{ steps.image.outputs.name }}:${{ github.sha }}
             ${{ steps.image.outputs.name }}:${{ github.ref_name }}
-      - name: Test published image on both platforms
-        env:
-          IMAGE: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
-        run: |
-          for platform in linux/amd64 linux/arm64; do
-            (
-              echo "Testing $platform"
-              trap 'docker logs inference-platform || true; docker rm -f inference-platform || true' EXIT
-              docker run --pull=always --platform "$platform" -d --name inference-platform --cpus=1 --memory=2g -p 127.0.0.1:8000:8000 "$IMAGE"
-              curl --retry 60 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8000/v2/health/ready
-              python load_test.py --requests 1 --expect-version "$GITHUB_REF_NAME"
-            )
-          done
-  verify-release:
-    if: always() && ((startsWith(github.ref, 'refs/tags/v') && needs.publish.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.verify_version != '' && needs.publish.result == 'skipped'))
+  verify-platforms:
     needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test published image on native platform
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          trap 'docker logs inference-platform || true; docker rm -f inference-platform || true' EXIT
+          docker run --pull=always --platform "$PLATFORM" -d --name inference-platform --cpus=1 --memory=2g -p 127.0.0.1:8000:8000 "$IMAGE"
+          curl --retry 60 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8000/v2/health/ready
+          python3 load_test.py --requests 1 --expect-version "$GITHUB_REF_NAME"
+  verify-release:
+    if: always() && ((startsWith(github.ref, 'refs/tags/v') && needs.verify-platforms.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.verify_version != '' && needs.publish.result == 'skipped'))
+    needs: [publish, verify-platforms]
     runs-on: ubuntu-latest
     timeout-minutes: 22
     env:
