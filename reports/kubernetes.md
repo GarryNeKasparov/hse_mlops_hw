@@ -4,6 +4,16 @@ A disposable single-node kind cluster is used with 2 CPU and 4 GiB RAM. Its over
 
 The released image is used by both the model-loading Job and inference Deployment. The Job verifies the copied ONNX hash before atomic publication. Inference replicas mount the model read-only and use a Secret representing independently generated PostgreSQL credentials.
 
+## Model update
+
+```sh
+kubectl -n <namespace> delete job model-download
+kubectl apply -k k8s/ -n <namespace>
+kubectl -n <namespace> wait --for=condition=complete job/model-download --timeout=180s
+kubectl -n <namespace> rollout restart deployment/inference
+kubectl -n <namespace> rollout status deployment/inference --timeout=180s
+```
+
 ## Reproduce the release check
 
 Run on a disposable machine or cluster with Docker, kubectl, openssl, Python and the test requirements. The commands mutate and restart pods in the explicitly selected kind cluster.
@@ -53,7 +63,3 @@ The [release verification workflow](https://github.com/GarryNeKasparov/hse_mlops
 HPA observations in UTC: load started at 15:42:14; three replicas were Ready and Available at 15:42:44; the 90-second load finished at approximately 15:43:44 with 21,672 successful requests and zero errors. Two replicas were Ready and Available again at 15:49:08.
 
 The HPA object can show the previous replica count until its next reconciliation. The script checks the Deployment's desired, Ready, Available and active Ready Pod counts directly. The observed workload, errors and latency are recorded in [load-test.md](load-test.md). Additional diagnostics and the complete original evidence are in the [workflow artifact](https://github.com/GarryNeKasparov/hse_mlops_hw/actions/runs/51098257298/artifacts/17562949175).
-
-## Historical evidence
-
-Earlier kind checks recorded on 2026-12-10/11 in the local issue tracker reported successful ConfigMap renaming, shared PVC reuse, Pod replacement, port-forward, internal Service inference, v1/v2 rollout and undo, exercise of HPA and feature updates. These notes describe that earlier deployment. The release workflow above verifies the actual published image versions independently.
