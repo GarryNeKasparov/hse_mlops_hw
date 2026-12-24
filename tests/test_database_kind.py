@@ -1,12 +1,13 @@
-"""Black-box PostgreSQL recovery checks for an already-running kind cluster.
+"""Black-box feature database checks for a disposable kind cluster.
 
 Run with RUN_KIND_DB_TESTS=1 KIND_CONTEXT=kind-mlops python -m unittest discover -s tests -p test_database_kind.py.
-This is destructive cluster testing and requires an explicitly selected temporary
-kind cluster, deployed inference service/PostgreSQL, and a PostgreSQL PVC for durability.
+For Redis use RUN_KIND_REDIS_TESTS=1 KIND_CONTEXT=kind-mlops-hw2 KIND_NAMESPACE=hw2.
+These tests change data and restart pods in the selected cluster.
 """
 
 import json
 import os
+from pathlib import Path
 import subprocess
 import time
 import unittest
@@ -82,12 +83,11 @@ class DatabaseReconnectHttpTest(unittest.TestCase):
             connect.assert_awaited_once_with()
 
 
-@unittest.skipUnless(RUN_KIND_DB_TESTS and CONTEXT, "set RUN_KIND_DB_TESTS=1 and KIND_CONTEXT to run disposable-kind checks")
-class PostgresRecoveryTest(unittest.TestCase):
+class KindInferenceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not CONTEXT.startswith("kind-"):
-            raise RuntimeError("refusing destructive PostgreSQL checks: KIND_CONTEXT must name a kind context")
+        if not CONTEXT or not CONTEXT.startswith("kind-"):
+            raise RuntimeError("KIND_CONTEXT must name a disposable kind context")
         cls.kubectl_cmd = ["kubectl", "--context", CONTEXT, "-n", NAMESPACE]
         cls.port_forward = subprocess.Popen(
             cls.kubectl_cmd + ["port-forward", "service/inference", "18000:8000"],
@@ -114,15 +114,9 @@ class PostgresRecoveryTest(unittest.TestCase):
     def kubectl(self, *args):
         return subprocess.check_output(self.kubectl_cmd + list(args), text=True).strip()
 
-    def sql(self, statement):
-        return self.kubectl(
-            "exec", "deployment/inference-db", "--", "psql", "-U", "inference",
-            "-d", "inference", "-At", "-c", statement,
-        )
-
-    def infer(self):
-        with open("request.json", encoding="utf-8") as request_file:
-            body = request_file.read().encode()
+    def infer(self, body=None):
+        if body is None:
+            body = Path("request.json").read_bytes()
         request = urllib.request.Request(
             "http://127.0.0.1:18000/v2/models/mnist-8/infer",
             data=body,
@@ -130,6 +124,49 @@ class PostgresRecoveryTest(unittest.TestCase):
         )
         with urllib.request.urlopen(request, timeout=15) as response:
             return json.load(response)
+
+
+@unittest.skipUnless(os.getenv("RUN_KIND_REDIS_TESTS") == "1", "requires a disposable Redis deployment")
+class RedisFeatureTest(KindInferenceTest):
+    def test_feature_matches_hw2_before_and_after(self):
+        import numpy as np
+        import yaml
+
+        config = yaml.safe_load(Path("check.yaml").read_text())
+        db = config["db"]
+        body = Path(db.get("request", config["request"])).read_bytes()
+        deployment = "deployment/" + db["deployment"]
+        for target, name in (("deployment/inference", "inference"), (deployment, db["container"])):
+            spec = json.loads(self.kubectl("get", target, "-o", "json"))["spec"]["template"]["spec"]
+            container = next(c for c in spec["containers"] if c["name"] == name)
+            for key in db["keys"]:
+                env = next(item for item in container["env"] if item["name"] == key)
+                ref = env["valueFrom"]["secretKeyRef"]
+                self.assertEqual((ref["name"], ref["key"]), ("inference-db", key))
+
+        command = ["exec", deployment, "-c", db["container"], "--"]
+
+        def verify(stage):
+            result = self.infer(body)
+            output = next(item for item in result["outputs"] if item["name"] == db["output"])
+            self.assertEqual(output["shape"], [1, len(db[stage])])
+            np.testing.assert_allclose(output["data"], db[stage], rtol=1e-5, atol=1e-6, err_msg=stage)
+            print(f"Redis {stage}: {output['name']} {output['data']}", flush=True)
+
+        self.assertNotEqual(db["before"], db["after"])
+        verify("before")
+        self.addCleanup(self.kubectl, *command, "sh", "-c", 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SET brightness 1')
+        self.assertEqual(self.kubectl(*command, *db["mutate"]), "OK")
+        verify("after")
+
+
+@unittest.skipUnless(RUN_KIND_DB_TESTS and CONTEXT, "set RUN_KIND_DB_TESTS=1 and KIND_CONTEXT to run disposable-kind checks")
+class PostgresRecoveryTest(KindInferenceTest):
+    def sql(self, statement):
+        return self.kubectl(
+            "exec", "deployment/inference-db", "--", "psql", "-U", "inference",
+            "-d", "inference", "-At", "-c", statement,
+        )
 
     def wait_for_inference(self, expected):
         deadline = time.monotonic() + 60

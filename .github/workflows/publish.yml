@@ -69,6 +69,33 @@ jobs:
           docker run --pull=always --platform "$PLATFORM" -d --name inference-platform --cpus=1 --memory=2g -p 127.0.0.1:8000:8000 "$IMAGE"
           curl --retry 60 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8000/v2/health/ready
           python3 load_test.py --requests 1 --expect-version "$GITHUB_REF_NAME"
+  verify-redis:
+    if: always() && (needs.publish.result == 'success' || (needs.publish.result == 'skipped' && inputs.verify_version != ''))
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    env:
+      INFERENCE_IMAGE: ${{ needs.publish.outputs.image || format('ghcr.io/garrynekasparov/hse_mlops_hw:{0}', inputs.verify_version) }}
+      KIND_CONTEXT: kind-mlops-hw2
+      KIND_NAMESPACE: hw2
+      RUN_KIND_REDIS_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-test.txt
+      - name: Deploy HW2 manifests with Redis
+        run: scripts/local-k8s.sh up-hw2
+      - name: Check Redis mutation and expected inference outputs from check.yaml
+        run: PYTHONPATH=tests python -m unittest -v test_database_kind.RedisFeatureTest
+      - name: Diagnose HW2 deployment
+        if: failure()
+        run: |
+          kubectl --context "$KIND_CONTEXT" -n "$KIND_NAMESPACE" get pods,jobs,pvc,svc -o wide
+          kubectl --context "$KIND_CONTEXT" -n "$KIND_NAMESPACE" get events --sort-by=.lastTimestamp
   verify-release:
     if: always() && ((startsWith(github.ref, 'refs/tags/v') && needs.verify-platforms.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.verify_version != '' && needs.publish.result == 'skipped'))
     needs: [publish, verify-platforms]
@@ -93,7 +120,7 @@ jobs:
           curl --retry 30 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8000/v2/health/ready
           python load_test.py --requests 100 --expect-version "$RELEASE_VERSION" --output evidence/standalone-sequential.json
           python load_test.py --clients 8 --requests 400 --expect-version "$RELEASE_VERSION" --output evidence/standalone-concurrent.json
-      - name: Test published images in kind
+      - name: Test PostgreSQL recovery, rollout and HPA in kind
         run: |
           scripts/local-k8s.sh up
           scripts/verify-k8s.sh evidence/kubernetes

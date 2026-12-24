@@ -14,8 +14,13 @@ if [[ ! -x "$kind_bin" ]]; then
   chmod +x "$kind_bin"
 fi
 
+if [[ "$action" == *-hw2 ]]; then
+  cluster=mlops-hw2
+  context="kind-$cluster"
+fi
+
 case "$action" in
-  down)
+  down|down-hw2)
     "$kind_bin" delete cluster --name "$cluster"
     exit
     ;;
@@ -24,8 +29,15 @@ case "$action" in
     exit
     ;;
   up) ;;
+  up-hw2)
+    : "${INFERENCE_IMAGE:?Select the published HW2 image}"
+    [[ "$release_image" =~ ^ghcr\.io/[a-z0-9._/-]+(:[[:alnum:]_.-]+|@sha256:[a-f0-9]{64})$ ]] || {
+      echo "Expected a tagged GHCR image or digest" >&2
+      exit 2
+    }
+    ;;
   *)
-    echo "usage: $0 [up|status|down]" >&2
+    echo "usage: $0 [up|status|down|up-hw2|down-hw2]" >&2
     exit 2
     ;;
 esac
@@ -35,6 +47,16 @@ if ! "$kind_bin" get clusters | grep -qx "$cluster"; then
 fi
 
 docker update --cpus=2 --memory=4g --memory-swap=4g "$cluster-control-plane" >/dev/null
+if [[ "$action" == up-hw2 ]]; then
+  k=(kubectl --context "$context" -n hw2)
+  "${k[@]}" create namespace hw2
+  sed -E "s|image: ghcr.io/[^ ]+$|image: $release_image|" "$root/k8s/inference.yaml" |
+    "${k[@]}" apply -f -
+  "${k[@]}" rollout status deployment/inference-db --timeout=180s
+  "${k[@]}" wait --for=condition=complete job/model-download --timeout=180s
+  "${k[@]}" rollout status deployment/inference --timeout=180s
+  exit
+fi
 if [[ -z "$release_image" ]]; then
   nice -n 15 docker buildx build \
     --resource cpu-quota=50000 --resource memory=2g --sbom=true --load \

@@ -92,6 +92,8 @@ kubectl --context kind-mlops port-forward service/inference 8000:8000
 
 GitHub Actions публикует контейнеры в [GHCR](https://github.com/GarryNeKasparov/hse_mlops_hw/pkgs/container/hse_mlops_hw) для `linux/amd64` и `linux/arm64`. Сборка включает проверку SHA256 модели и SBOM. Инференс проверяется на нативных раннерах обеих архитектур.
 
+На каждом пуше в `main` и на тегах `v*` задача `verify-redis` разворачивает [манифест HW2](k8s/inference.yaml) в отдельном kind-кластере с образом текущей сборки. Тест берёт запрос, команду Redis и ожидаемые векторы из [check.yaml](check.yaml), проверяет ссылки на Secret и сравнивает выход модели до и после изменения яркости. Для повторной проверки опубликованной версии выполните `gh workflow run publish.yml --ref main -f verify_version=v5`. Проверки PostgreSQL выполняются отдельно в `verify-release`.
+
 ## Тесты
 
 ```sh
